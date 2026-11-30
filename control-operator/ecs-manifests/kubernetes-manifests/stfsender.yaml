@@ -11,7 +11,7 @@ spec:
       supplementalGroups: ${FLP_SUPPLEMENTAL_GROUPS}
     containers:
       - name: stfsender
-        image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma9-flp-node/dd:1
+        image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma10-flp-node:1.87.0
         command: ["/bin/bash"]
         args:
           - "-lc"
