@@ -197,7 +197,7 @@ spec:
             hostIPC: true
             containers:
               - name: readout
-                image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma9-flp-node/readout:1
+                image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma10-flp-node:1.87.0
                 command: ["/opt/o2/bin/o2-readout-exe"]
                 args:
                   - consul-ini://mtichak-ost.cern.ch:8500/o2/components/readout/ANY/any/readout-stfb-mtichak-ost
