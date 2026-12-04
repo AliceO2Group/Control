@@ -782,7 +782,25 @@ func (m *Manager) releaseTask(envId uid.ID, task *Task) error {
 	return nil
 }
 
-func (m *Manager) configureTasks(envId uid.ID, tasks Tasks) error {
+// mergeCommonArgs adds the environment-wide CONFIGURE arguments to the task's property map.
+// Keys already present in the map, i.e. task-specific properties, are not overwritten.
+// Tasks which do not take properties (BASIC and HOOK) are skipped.
+func mergeCommonArgs(t *Task, propMap controlcommands.PropertyMap, commonArgs controlcommands.PropertyMap) {
+	if propMap == nil {
+		return
+	}
+	switch t.GetControlMode() {
+	case controlmode.BASIC, controlmode.HOOK:
+		return
+	}
+	for k, v := range commonArgs {
+		if _, exists := propMap[k]; !exists {
+			propMap[k] = v
+		}
+	}
+}
+
+func (m *Manager) configureTasks(envId uid.ID, tasks Tasks, commonArgs controlcommands.PropertyMap) error {
 	var k8sTasks Tasks
 	var mesosTasks Tasks
 	for _, t := range tasks {
@@ -829,7 +847,7 @@ func (m *Manager) configureTasks(envId uid.ID, tasks Tasks) error {
 		Debug("generated inbound bindMap for environment configuration")
 
 	if len(k8sTasks) > 0 && m.k8sClient != nil {
-		if err := m.configureK8sTasks(context.Background(), envId, k8sTasks, bindMap); err != nil {
+		if err := m.configureK8sTasks(context.Background(), envId, k8sTasks, bindMap, commonArgs); err != nil {
 			return err
 		}
 	}
@@ -851,6 +869,9 @@ func (m *Manager) configureTasks(envId uid.ID, tasks Tasks) error {
 	args, err = mesosTasks.BuildPropertyMaps(bindMap)
 	if err != nil {
 		return err
+	}
+	for _, t := range mesosTasks {
+		mergeCommonArgs(t, args[t.GetMesosCommandTarget()], commonArgs)
 	}
 	log.WithField("map", pp.Sprint(args)).
 		WithField("partition", envId.String()).
@@ -1358,7 +1379,7 @@ func (m *Manager) handleMessage(tm *TaskmanMessage) error {
 		}()
 	case taskop.ConfigureTasks:
 		go func() {
-			err := m.configureTasks(tm.GetEnvironmentId(), tm.GetTasks())
+			err := m.configureTasks(tm.GetEnvironmentId(), tm.GetTasks(), tm.GetArguments())
 			m.internalEventCh <- event.NewTasksStateChangedEvent(tm.GetEnvironmentId(), tm.GetTasks().GetTaskIds(), err)
 		}()
 	case taskop.TransitionTasks:

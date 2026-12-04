@@ -396,12 +396,14 @@ func (m *Manager) waitForK8sEnvState(ctx context.Context, customEnvObjName, expe
 
 // configureK8sTasks is necessary addition to transitionAndWaitK8sEnvState because we need to pass generated
 // channels to individual tasks. These are generated during Configure transition
-func (m *Manager) configureK8sTasks(ctx context.Context, envId uid.ID, tasks Tasks, bindMap channel.BindMap) error {
+func (m *Manager) configureK8sTasks(ctx context.Context, envId uid.ID, tasks Tasks, bindMap channel.BindMap, commonArgs controlcommands.PropertyMap) error {
 	for _, t := range tasks {
 		propMap, err := t.BuildPropertyMap(bindMap)
 		if err != nil {
 			return fmt.Errorf("building property map for K8s task %s: %w", t.GetClassName(), err)
 		}
+
+		mergeCommonArgs(t, propMap, commonArgs)
 
 		if err := m.setK8sTaskArguments(ctx, t.taskId, propMap); err != nil {
 			return err
