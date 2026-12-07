@@ -27,6 +27,7 @@ package environment
 import (
 	"errors"
 	"strconv"
+	"strings"
 
 	"github.com/AliceO2Group/Control/core/task/sm"
 	"github.com/AliceO2Group/Control/core/workflow"
@@ -34,26 +35,11 @@ import (
 	"github.com/AliceO2Group/Control/common/event"
 	"github.com/AliceO2Group/Control/common/logger/infologger"
 	"github.com/AliceO2Group/Control/common/monitoring"
+	"github.com/AliceO2Group/Control/common/runtimeparams"
 	"github.com/AliceO2Group/Control/core/controlcommands"
 	"github.com/AliceO2Group/Control/core/task"
 	"github.com/iancoleman/strcase"
 )
-
-var StartActivityParameterKeys = []string{
-	"fill_info_fill_number",
-	"fill_info_filling_scheme",
-	"fill_info_beam_type",
-	"fill_info_stable_beams_start_ms",
-	"fill_info_stable_beams_end_ms",
-	"run_number",
-	"run_type",
-	"run_start_time_ms",
-	"run_end_time_ms", // included to ensure that a cleared SOEOR timestamp is propagated to all tasks during START-STOP-START
-	"lhc_period",
-	"pdp_beam_type",
-	"pdp_override_run_start_time",
-	"original_run_number",
-}
 
 func NewStartActivityTransition(taskman *task.Manager) Transition {
 	return &StartActivityTransition{
@@ -101,7 +87,12 @@ func (t StartActivityTransition) do(env *Environment) (err error) {
 	// Get a handle to the consolidated var stack of the root role of the env's workflow
 	if wf := env.Workflow(); wf != nil {
 		if cvs, cvsErr := wf.ConsolidatedVarStack(); cvsErr == nil {
-			for _, key := range StartActivityParameterKeys {
+			if missing := runtimeparams.MissingMandatory(cvs, runtimeparams.StartActivityMandatory); len(missing) > 0 {
+				log.WithField("partition", env.Id().String()).
+					WithField("call", "START_ACTIVITY").
+					Warnf("could not get variables %s from environment context", strings.Join(missing, ", "))
+			}
+			for _, key := range runtimeparams.StartActivityKeys() {
 				if value, ok := cvs[key]; ok {
 					// we push the above parameters with both camelCase and snake_case identifiers for convenience
 					args[strcase.ToLowerCamel(key)] = value

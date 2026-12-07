@@ -25,7 +25,15 @@
 package environment
 
 import (
+	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
+
+	"github.com/AliceO2Group/Control/common/logger/infologger"
+	"github.com/AliceO2Group/Control/common/runtimeparams"
+	"github.com/AliceO2Group/Control/core/controlcommands"
+	"github.com/iancoleman/strcase"
 
 	"github.com/AliceO2Group/Control/core/workflow"
 
@@ -63,6 +71,7 @@ func (t ConfigureTransition) do(env *Environment) (err error) {
 	if len(activeTasks) != 0 {
 		// err = t.taskman.ConfigureTasks(env.Id().Array(), tasks)
 		taskmanMessage := task.NewEnvironmentMessage(taskop.ConfigureTasks, env.Id(), activeTasks, nil)
+		taskmanMessage.SetArguments(t.buildConfigureArgs(env))
 		t.taskman.MessageChannel <- taskmanMessage
 	}
 	incomingEv := <-env.stateChangedCh
@@ -75,4 +84,60 @@ func (t ConfigureTransition) do(env *Environment) (err error) {
 	env.sendEnvironmentEvent(&event.EnvironmentEvent{EnvironmentID: env.Id().String(), State: "CONFIGURED"})
 	metric.AddResult(monitoring.SUCCESS)
 	return
+}
+
+// buildConfigureArgs prepares the environment-wide arguments common to all AliECS-controlled tasks on CONFIGURE.
+func (t ConfigureTransition) buildConfigureArgs(env *Environment) controlcommands.PropertyMap {
+	args := make(controlcommands.PropertyMap)
+	wf := env.Workflow()
+	if wf == nil {
+		return args
+	}
+	cvs, err := wf.ConsolidatedVarStack()
+	if err != nil {
+		log.WithError(err).
+			WithField("partition", env.Id().String()).
+			Warn("cannot acquire consolidated variable stack for CONFIGURE arguments")
+		return args
+	}
+
+	if missing := runtimeparams.MissingMandatory(cvs, runtimeparams.ConfigureMandatory); len(missing) > 0 {
+		log.WithField("partition", env.Id().String()).
+			WithField("call", "CONFIGURE").
+			WithField(infologger.Level, infologger.IL_Support).
+			Warnf("could not get variables %s from environment context", strings.Join(missing, ", "))
+	}
+
+	set := func(key, value string) {
+		args[strcase.ToLowerCamel(key)] = value
+		args[key] = value
+	}
+	// We mimic how these variables are processed for ODC-controlled tasks for uniformity.
+	// Ideally, we will converge to have the same code handle both.
+	for _, key := range runtimeparams.ConfigureKeys() {
+		value, ok := cvs[key]
+		if !ok {
+			continue
+		}
+		switch key {
+		case "pdp_force_run_as_raw":
+			set("force_run_as_raw", value)
+		case "detectors":
+			detectors := make([]string, 0)
+			if err := json.Unmarshal([]byte(value), &detectors); err != nil {
+				log.WithError(err).
+					WithField("partition", env.Id().String()).
+					WithField("call", "CONFIGURE").
+					Warn("cannot parse general detector list")
+				continue
+			}
+			slices.Sort(detectors)
+			set(key, strings.Join(detectors, ","))
+		case "pdp_override_run_start_time":
+			// handled as orbit-reset-time in Task.BuildPropertyMap
+		default:
+			set(key, value)
+		}
+	}
+	return args
 }

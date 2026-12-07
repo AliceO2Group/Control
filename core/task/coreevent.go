@@ -132,6 +132,11 @@ func (trm *transitionTasksMessage) GetDestination() string {
 	return trm.dest
 }
 
+// SetArguments sets the arguments common to all tasks of the message.
+func (tm *TaskmanMessage) SetArguments(args controlcommands.PropertyMap) {
+	tm.commonArgs = args
+}
+
 func (trm *transitionTasksMessage) GetArguments() controlcommands.PropertyMap {
 	if trm == nil {
 		return nil

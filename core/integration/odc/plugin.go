@@ -46,6 +46,7 @@ import (
 	"github.com/AliceO2Group/Control/common/event/topic"
 	"github.com/AliceO2Group/Control/common/logger/infologger"
 	pb "github.com/AliceO2Group/Control/common/protos"
+	"github.com/AliceO2Group/Control/common/runtimeparams"
 	"github.com/AliceO2Group/Control/common/utils"
 	"github.com/AliceO2Group/Control/common/utils/uid"
 	"github.com/AliceO2Group/Control/core/environment"
@@ -1285,59 +1286,38 @@ func (p *Plugin) CallStack(data interface{}) (stack map[string]interface{}) {
 		arguments := make(map[string]string)
 		arguments["environment_id"] = envId
 
-		runType, ok := varStack["run_type"]
-		if ok {
-			arguments["run_type"] = runType
-		} else {
+		for _, key := range runtimeparams.MissingMandatory(varStack, runtimeparams.ConfigureMandatory) {
 			log.WithField("partition", envId).
 				WithField("call", "Configure").
-				Warn("could not get get variable run_type from environment context")
+				Warnf("could not get variable %s from environment context", key)
 		}
 
-		lhcPeriod, ok := varStack["lhc_period"]
-		if ok {
-			arguments["lhc_period"] = lhcPeriod
-		} else {
-			log.WithField("partition", envId).
-				WithField("call", "Configure").
-				Warn("could not get get variable lhc_period from environment context")
-		}
-
-		forceRunAsRaw, ok := varStack["pdp_force_run_as_raw"]
-		if ok {
-			arguments["force_run_as_raw"] = forceRunAsRaw
-		} else {
-			log.WithField("partition", envId).
-				WithField("call", "Configure").
-				Warn("could not get get variable force_run_as_raw from environment context")
-		}
-
-		pdpBeamType, ok := varStack["pdp_beam_type"]
-		if ok {
-			arguments["pdp_beam_type"] = pdpBeamType
-		} else {
-			log.WithField("partition", envId).
-				WithField("call", "Configure").
-				Warn("could not get get variable pdp_beam_type from environment context")
-		}
-
-		detectorListS, ok := varStack["detectors"]
-		if ok {
-			detectorsSlice, err := p.parseDetectors(detectorListS)
-			if err == nil {
-				slices.Sort(detectorsSlice)
-				arguments["detectors"] = strings.Join(detectorsSlice, ",")
-			} else {
-				log.WithField("partition", envId).
-					WithField("detectorList", detectorsSlice).
-					WithField("call", "Configure").
-					Warn("cannot parse general detector list")
+		for _, key := range runtimeparams.ConfigureKeys() {
+			value, ok := varStack[key]
+			if !ok {
+				continue
 			}
-		} else {
-			log.WithField("partition", envId).
-				WithField("call", "Configure").
-				Warn("cannot acquire general detector list from varStack")
+			switch key {
+			case "pdp_force_run_as_raw":
+				arguments["force_run_as_raw"] = value
+			case "detectors":
+				detectorsSlice, err := p.parseDetectors(value)
+				if err == nil {
+					slices.Sort(detectorsSlice)
+					arguments["detectors"] = strings.Join(detectorsSlice, ",")
+				} else {
+					log.WithField("partition", envId).
+						WithField("detectorList", detectorsSlice).
+						WithField("call", "Configure").
+						Warn("cannot parse general detector list")
+				}
+			case "pdp_override_run_start_time":
+				// handled below, orbit-reset-time
+			default:
+				arguments[key] = value
+			}
 		}
+		runType := varStack["run_type"]
 
 		// Push orbit-reset-time if pdp_override_run_start_time set
 		pdpOverrideRunStartTime, ok := varStack["pdp_override_run_start_time"]
@@ -1473,7 +1453,7 @@ func (p *Plugin) CallStack(data interface{}) (stack map[string]interface{}) {
 		arguments := make(map[string]string)
 		arguments["runNumber"] = rn
 		arguments["cleanup"] = strconv.Itoa(cleanupCount)
-		for _, key := range environment.StartActivityParameterKeys {
+		for _, key := range runtimeparams.StartActivityKeys() {
 			if value, ok := varStack[key]; ok {
 				arguments[key] = value
 			}
