@@ -330,9 +330,23 @@ func (c *RemoteService) GetHostInventory(detector string) (hosts []string, err e
 	return response.GetHosts(), nil
 }
 
-func (c *RemoteService) GetDetectorsInventory() (inventory map[string][]string, err error) {
+func (c *RemoteService) GetHostsForDetectors(detectors []string) (hostsByDetector map[string][]string, err error) {
+	var response *apricotpb.GetHostsForDetectorsResponse
+	request := &apricotpb.GetHostsForDetectorsRequest{Detectors: detectors}
+	response, err = c.cli.GetHostsForDetectors(context.Background(), request, grpc.EmptyCallOption{})
+	if err != nil {
+		return nil, err
+	}
+	hostsByDetector = make(map[string][]string, len(response.GetHostsByDetector()))
+	for detector, entries := range response.GetHostsByDetector() {
+		hostsByDetector[detector] = entries.GetHosts()
+	}
+	return hostsByDetector, nil
+}
+
+func (c *RemoteService) GetDetectorsInventory(getAll bool) (inventory map[string][]string, err error) {
 	var response *apricotpb.DetectorEntriesResponse
-	response, err = c.cli.GetDetectorsInventory(context.Background(), &apricotpb.Empty{}, grpc.EmptyCallOption{})
+	response, err = c.cli.GetDetectorsInventory(context.Background(), &apricotpb.GetDetectorsInventoryRequest{GetAll: getAll}, grpc.EmptyCallOption{})
 	if err != nil {
 		return nil, err
 	}

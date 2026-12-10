@@ -432,13 +432,45 @@ func (m *RpcServer) GetHostInventory(_ context.Context, request *apricotpb.HostG
 	return &apricotpb.HostEntriesResponse{Hosts: entries}, nil
 }
 
-func (m *RpcServer) GetDetectorsInventory(_ context.Context, _ *apricotpb.Empty) (*apricotpb.DetectorEntriesResponse, error) {
+func (m *RpcServer) GetHostsForDetectors(_ context.Context, request *apricotpb.GetHostsForDetectorsRequest) (*apricotpb.GetHostsForDetectorsResponse, error) {
 	if m == nil || m.service == nil {
 		return nil, E_CONFIGURATION_BACKEND_UNAVAILABLE
 	}
 	m.logMethod()
 
-	entries, err := m.service.GetDetectorsInventory()
+	if request == nil {
+		return nil, E_BAD_INPUT
+	}
+	for _, detector := range request.GetDetectors() {
+		if detector == "" {
+			return nil, E_BAD_INPUT
+		}
+	}
+
+	hostsByDetector, err := m.service.GetHostsForDetectors(request.GetDetectors())
+	if err != nil {
+		return nil, err
+	}
+	response := &apricotpb.GetHostsForDetectorsResponse{
+		HostsByDetector: make(map[string]*apricotpb.HostEntriesResponse, len(hostsByDetector)),
+	}
+	for detector, hosts := range hostsByDetector {
+		response.HostsByDetector[detector] = &apricotpb.HostEntriesResponse{Hosts: hosts}
+	}
+	return response, nil
+}
+
+func (m *RpcServer) GetDetectorsInventory(_ context.Context, request *apricotpb.GetDetectorsInventoryRequest) (*apricotpb.DetectorEntriesResponse, error) {
+	if m == nil || m.service == nil {
+		return nil, E_CONFIGURATION_BACKEND_UNAVAILABLE
+	}
+	m.logMethod()
+
+	if request == nil {
+		return nil, E_BAD_INPUT
+	}
+
+	entries, err := m.service.GetDetectorsInventory(request.GetGetAll())
 	if err != nil {
 		return nil, err
 	}

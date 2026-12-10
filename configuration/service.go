@@ -50,7 +50,8 @@ type Service interface {
 	// getAll == false should skip TRG in the list
 	ListDetectors(getAll bool) (detectors []string, err error)
 	GetHostInventory(detector string) (hosts []string, err error)
-	GetDetectorsInventory() (inventory map[string][]string, err error)
+	GetHostsForDetectors(detectors []string) (hostsByDetector map[string][]string, err error)
+	GetDetectorsInventory(getAll bool) (inventory map[string][]string, err error)
 	ListComponents() (components []string, err error)
 	ListComponentEntries(query *componentcfg.EntriesQuery) (entries []string, err error)
 	ResolveComponentQuery(query *componentcfg.Query) (resolved *componentcfg.Query, err error)

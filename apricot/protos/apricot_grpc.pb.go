@@ -48,6 +48,7 @@ const (
 	Apricot_RawGetRecursive_FullMethodName                        = "/apricot.Apricot/RawGetRecursive"
 	Apricot_ListDetectors_FullMethodName                          = "/apricot.Apricot/ListDetectors"
 	Apricot_GetHostInventory_FullMethodName                       = "/apricot.Apricot/GetHostInventory"
+	Apricot_GetHostsForDetectors_FullMethodName                   = "/apricot.Apricot/GetHostsForDetectors"
 	Apricot_GetDetectorsInventory_FullMethodName                  = "/apricot.Apricot/GetDetectorsInventory"
 	Apricot_GetDetectorForHost_FullMethodName                     = "/apricot.Apricot/GetDetectorForHost"
 	Apricot_GetDetectorsForHosts_FullMethodName                   = "/apricot.Apricot/GetDetectorsForHosts"
@@ -86,10 +87,14 @@ type ApricotClient interface {
 	// Dumps the raw key-value subtree under rawPath as a JSON string, with no template processing.
 	RawGetRecursive(ctx context.Context, in *RawGetRecursiveRequest, opts ...grpc.CallOption) (*ComponentResponse, error)
 	ListDetectors(ctx context.Context, in *DetectorsRequest, opts ...grpc.CallOption) (*DetectorsResponse, error)
+	// Deprecated: use GetHostsForDetectors.
 	// Returns FLP hostnames of the given detector, or of all FLPs if the detector is empty.
 	GetHostInventory(ctx context.Context, in *HostGetRequest, opts ...grpc.CallOption) (*HostEntriesResponse, error)
-	// Includes private detectors (e.g. TRG).
-	GetDetectorsInventory(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*DetectorEntriesResponse, error)
+	// Returns FLP hostnames for each of the requested detectors, keyed by detector name.
+	// Fails if any detector is unknown or if any detector name is empty.
+	GetHostsForDetectors(ctx context.Context, in *GetHostsForDetectorsRequest, opts ...grpc.CallOption) (*GetHostsForDetectorsResponse, error)
+	// Private detectors (e.g. TRG) are included only if getAll is set in the request.
+	GetDetectorsInventory(ctx context.Context, in *GetDetectorsInventoryRequest, opts ...grpc.CallOption) (*DetectorEntriesResponse, error)
 	// Fails if the host is not assigned to any detector.
 	GetDetectorForHost(ctx context.Context, in *HostRequest, opts ...grpc.CallOption) (*DetectorResponse, error)
 	// Returns a sorted list of unique detectors. Fails if any of the hosts is not assigned to a detector.
@@ -194,7 +199,16 @@ func (c *apricotClient) GetHostInventory(ctx context.Context, in *HostGetRequest
 	return out, nil
 }
 
-func (c *apricotClient) GetDetectorsInventory(ctx context.Context, in *Empty, opts ...grpc.CallOption) (*DetectorEntriesResponse, error) {
+func (c *apricotClient) GetHostsForDetectors(ctx context.Context, in *GetHostsForDetectorsRequest, opts ...grpc.CallOption) (*GetHostsForDetectorsResponse, error) {
+	out := new(GetHostsForDetectorsResponse)
+	err := c.cc.Invoke(ctx, Apricot_GetHostsForDetectors_FullMethodName, in, out, opts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *apricotClient) GetDetectorsInventory(ctx context.Context, in *GetDetectorsInventoryRequest, opts ...grpc.CallOption) (*DetectorEntriesResponse, error) {
 	out := new(DetectorEntriesResponse)
 	err := c.cc.Invoke(ctx, Apricot_GetDetectorsInventory_FullMethodName, in, out, opts...)
 	if err != nil {
@@ -374,10 +388,14 @@ type ApricotServer interface {
 	// Dumps the raw key-value subtree under rawPath as a JSON string, with no template processing.
 	RawGetRecursive(context.Context, *RawGetRecursiveRequest) (*ComponentResponse, error)
 	ListDetectors(context.Context, *DetectorsRequest) (*DetectorsResponse, error)
+	// Deprecated: use GetHostsForDetectors.
 	// Returns FLP hostnames of the given detector, or of all FLPs if the detector is empty.
 	GetHostInventory(context.Context, *HostGetRequest) (*HostEntriesResponse, error)
-	// Includes private detectors (e.g. TRG).
-	GetDetectorsInventory(context.Context, *Empty) (*DetectorEntriesResponse, error)
+	// Returns FLP hostnames for each of the requested detectors, keyed by detector name.
+	// Fails if any detector is unknown or if any detector name is empty.
+	GetHostsForDetectors(context.Context, *GetHostsForDetectorsRequest) (*GetHostsForDetectorsResponse, error)
+	// Private detectors (e.g. TRG) are included only if getAll is set in the request.
+	GetDetectorsInventory(context.Context, *GetDetectorsInventoryRequest) (*DetectorEntriesResponse, error)
 	// Fails if the host is not assigned to any detector.
 	GetDetectorForHost(context.Context, *HostRequest) (*DetectorResponse, error)
 	// Returns a sorted list of unique detectors. Fails if any of the hosts is not assigned to a detector.
@@ -442,7 +460,10 @@ func (UnimplementedApricotServer) ListDetectors(context.Context, *DetectorsReque
 func (UnimplementedApricotServer) GetHostInventory(context.Context, *HostGetRequest) (*HostEntriesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetHostInventory not implemented")
 }
-func (UnimplementedApricotServer) GetDetectorsInventory(context.Context, *Empty) (*DetectorEntriesResponse, error) {
+func (UnimplementedApricotServer) GetHostsForDetectors(context.Context, *GetHostsForDetectorsRequest) (*GetHostsForDetectorsResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetHostsForDetectors not implemented")
+}
+func (UnimplementedApricotServer) GetDetectorsInventory(context.Context, *GetDetectorsInventoryRequest) (*DetectorEntriesResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDetectorsInventory not implemented")
 }
 func (UnimplementedApricotServer) GetDetectorForHost(context.Context, *HostRequest) (*DetectorResponse, error) {
@@ -616,8 +637,26 @@ func _Apricot_GetHostInventory_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Apricot_GetHostsForDetectors_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetHostsForDetectorsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ApricotServer).GetHostsForDetectors(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Apricot_GetHostsForDetectors_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ApricotServer).GetHostsForDetectors(ctx, req.(*GetHostsForDetectorsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _Apricot_GetDetectorsInventory_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Empty)
+	in := new(GetDetectorsInventoryRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -629,7 +668,7 @@ func _Apricot_GetDetectorsInventory_Handler(srv interface{}, ctx context.Context
 		FullMethod: Apricot_GetDetectorsInventory_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ApricotServer).GetDetectorsInventory(ctx, req.(*Empty))
+		return srv.(ApricotServer).GetDetectorsInventory(ctx, req.(*GetDetectorsInventoryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -970,6 +1009,10 @@ var Apricot_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "GetHostInventory",
 			Handler:    _Apricot_GetHostInventory_Handler,
+		},
+		{
+			MethodName: "GetHostsForDetectors",
+			Handler:    _Apricot_GetHostsForDetectors_Handler,
 		},
 		{
 			MethodName: "GetDetectorsInventory",

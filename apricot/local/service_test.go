@@ -130,13 +130,80 @@ var _ = Describe("local service", func() {
 			})
 		})
 
+		Describe("getting the lists of hosts for multiple detectors", func() {
+			var hostsByDetector map[string][]string
+			When("the hosts are retrieved for several valid detectors", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors([]string{"ABC", "XYZ"})
+				})
+				It("should return an entry for each detector, matching the single-detector query", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(hostsByDetector).To(HaveLen(2))
+					Expect(hostsByDetector).To(HaveKey("ABC"))
+					Expect(hostsByDetector["ABC"]).To(ContainElements("flp001"))
+					Expect(hostsByDetector).To(HaveKey("XYZ"))
+					Expect(hostsByDetector["XYZ"]).To(BeEmpty())
+
+					abcHosts, abcErr := svc.GetHostInventory("ABC")
+					Expect(abcErr).NotTo(HaveOccurred())
+					Expect(hostsByDetector["ABC"]).To(ConsistOf(abcHosts))
+				})
+			})
+			When("the same detector is requested more than once", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors([]string{"ABC", "ABC"})
+				})
+				It("should return a single entry for it", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(hostsByDetector).To(HaveLen(1))
+					Expect(hostsByDetector["ABC"]).To(ContainElements("flp001"))
+				})
+			})
+			When("the list of detectors is empty", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors([]string{})
+				})
+				It("should return an empty map", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(hostsByDetector).To(BeEmpty())
+				})
+			})
+			When("the list of detectors is nil", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors(nil)
+				})
+				It("should return an empty map", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(hostsByDetector).To(BeEmpty())
+				})
+			})
+			When("one of the detectors does not exist", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors([]string{"ABC", "NOPE"})
+				})
+				It("should produce an error and no partial result", func() {
+					Expect(err).To(HaveOccurred())
+					Expect(hostsByDetector).To(BeNil())
+				})
+			})
+			When("one of the detector names is empty", func() {
+				BeforeEach(func() {
+					hostsByDetector, err = svc.GetHostsForDetectors([]string{"ABC", ""})
+				})
+				It("should produce an error instead of returning all FLPs", func() {
+					Expect(err).To(HaveOccurred())
+					Expect(hostsByDetector).To(BeNil())
+				})
+			})
+		})
+
 		Describe("getting the detectors FLP inventory", func() {
 			var inventory map[string][]string
-			When("the inventory is retrieved", func() {
+			When("the inventory is retrieved with getAll set", func() {
 				BeforeEach(func() {
-					inventory, err = svc.GetDetectorsInventory()
+					inventory, err = svc.GetDetectorsInventory(true)
 				})
-				It("should contain all the hosts for all the detectors in the test YAML file at o2/hardware/detectors", func() {
+				It("should contain all the hosts for all the detectors in the test YAML file at o2/hardware/detectors, including private ones", func() {
 					Expect(err).NotTo(HaveOccurred())
 					Expect(inventory).To(HaveKey("ABC"))
 					Expect(inventory["ABC"]).To(ContainElements("flp001"))
@@ -146,6 +213,19 @@ var _ = Describe("local service", func() {
 					Expect(inventory["TRG"]).To(ContainElements("flp100"))
 					Expect(inventory).To(HaveKey("XYZ"))
 					Expect(inventory["XYZ"]).To(BeEmpty())
+				})
+			})
+			When("the inventory is retrieved without getAll", func() {
+				BeforeEach(func() {
+					inventory, err = svc.GetDetectorsInventory(false)
+				})
+				It("should omit private detectors such as TRG", func() {
+					Expect(err).NotTo(HaveOccurred())
+					Expect(inventory).NotTo(HaveKey("TRG"))
+					Expect(inventory).To(HaveKey("ABC"))
+					Expect(inventory["ABC"]).To(ContainElements("flp001"))
+					Expect(inventory).To(HaveKey("DEF"))
+					Expect(inventory).To(HaveKey("XYZ"))
 				})
 			})
 		})

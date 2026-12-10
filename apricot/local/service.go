@@ -189,6 +189,28 @@ func (s *Service) GetHostInventory(detector string) (hosts []string, err error) 
 	return hosts, err
 }
 
+// GetHostsForDetectors returns the FLP hostnames of each of the given detectors.
+// An unknown or empty detector name results in an error. Duplicates in the input are collapsed.
+func (s *Service) GetHostsForDetectors(detectors []string) (hostsByDetector map[string][]string, err error) {
+	s.logMethod()
+
+	hostsByDetector = make(map[string][]string, len(detectors))
+	for _, detector := range detectors {
+		if detector == "" {
+			return nil, errors.New("empty detector name")
+		}
+		if _, ok := hostsByDetector[detector]; ok {
+			continue
+		}
+		hosts, err := s.GetHostInventory(detector)
+		if err != nil {
+			return nil, err
+		}
+		hostsByDetector[detector] = hosts
+	}
+	return hostsByDetector, nil
+}
+
 func (s *Service) GetLinkIDsForCRUEndpoint(host string, cruId string, endpoint string, onlyEnabled bool) (ids []string, err error) {
 
 	cfgPath := readoutCardKeyPrefix + host + "/cru/" + cruId + "/" + endpoint
@@ -297,11 +319,11 @@ func (s *Service) GetAliasedLinkIDsForDetector(detector string, onlyEnabled bool
 	return aliasedLinkIds, nil
 }
 
-func (s *Service) GetDetectorsInventory() (inventory map[string][]string, err error) {
+func (s *Service) GetDetectorsInventory(getAll bool) (inventory map[string][]string, err error) {
 	s.logMethod()
 
 	inventory = map[string][]string{}
-	detectors, err := s.ListDetectors(true)
+	detectors, err := s.ListDetectors(getAll)
 	if err != nil {
 		log.WithError(err).Error("could not retrieve detectors list")
 		return nil, err

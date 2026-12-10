@@ -584,7 +584,7 @@ func (httpsvc *HttpService) ApiGetHostInventory(w http.ResponseWriter, r *http.R
 //	@Success		200	{string}	string	"List of detectors in the instance known to Apricot, newline-separated or JSON depending on the format parameter"
 //	@Router			/inventory/detectors/{format} [get]
 func (httpsvc *HttpService) ApiGetDetectorsInventory(w http.ResponseWriter, r *http.Request) {
-	inventory, err := httpsvc.svc.GetDetectorsInventory()
+	inventory, err := httpsvc.svc.GetDetectorsInventory(true)
 	if err != nil {
 		log.WithError(err).Warn("Error, could not retrieve detectors inventory list.")
 	}
