@@ -29,7 +29,7 @@ func NewService(base configuration.Service) (*Service, error) {
 	}
 
 	var err error
-	svc.cache.detectorsInventory, err = svc.base.GetDetectorsInventory()
+	svc.cache.detectorsInventory, err = svc.base.GetDetectorsInventory(true)
 	if err != nil {
 		return nil, err
 	}
@@ -91,8 +91,12 @@ func (s Service) GetHostInventory(detector string) (hosts []string, err error) {
 	return s.base.GetHostInventory(detector)
 }
 
-func (s Service) GetDetectorsInventory() (inventory map[string][]string, err error) {
-	return s.base.GetDetectorsInventory()
+func (s Service) GetHostsForDetectors(detectors []string) (hostsByDetector map[string][]string, err error) {
+	return s.base.GetHostsForDetectors(detectors)
+}
+
+func (s Service) GetDetectorsInventory(getAll bool) (inventory map[string][]string, err error) {
+	return s.base.GetDetectorsInventory(getAll)
 }
 
 func (s Service) ListComponents() (components []string, err error) {
