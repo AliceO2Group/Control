@@ -85,6 +85,15 @@ type TaskReference struct {
 	Env            []v1.EnvVar       `json:"env"`
 	ArgsCLI        []string          `json:"argsCLI"`
 	ArgsTransition map[string]string `json:"argsTransition,omitempty"`
+	// Command overrides the TaskTemplate container command: the executable, or the leading
+	// part of the shell script when Shell is true. If empty, the TaskTemplate command is used.
+	// +optional
+	Command string `json:"command,omitempty"`
+	// Shell runs Command (or the TaskTemplate command and args) followed by ArgsCLI, joined
+	// with spaces, as a single script through the shell launcher, like the Mesos executor
+	// does for CommandInfo.shell == true.
+	// +optional
+	Shell bool `json:"shell,omitempty"`
 }
 
 type TemplateSpecification struct {

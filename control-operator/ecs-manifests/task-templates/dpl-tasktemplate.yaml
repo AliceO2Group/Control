@@ -19,7 +19,6 @@ spec:
     containers:
       - name: dpl
         image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma10-flp-node:1.87.0-2
-        command: ["bash", "-c"]
         securityContext:
           privileged: true
           runAsUser: 1100

@@ -50,7 +50,13 @@ The bridge works as following:
 This design lets ECS reuse its existing environment lifecycle, configuration generation, and monitoring logic while outsourcing Pod scheduling and OCC communication to the in-cluster operators. The relevant code can be found in `task/manager.go` and `task/managerk8s.go`. 
 The manager.go implements the split between Mesos and K8s tasks while managerk8s.go implements actual creation, deployment, transitioning and updating ECS structure. 
 
-To deploy a Kubernetes task you can in principle reuse existing control-workflow task YAML manifests by changing the control mode to `kubernetes_direct` or `kubernetes_fairmq`. But in practice there can be issues reusing existing manifests, for example issues with argument quotation: Mesos runs tasks via shell, which interpreted and stripped quotation from commands. But K8s uses arguments as they are passed. For this reason you can find ready-to-use manifests with all necessary changes inside `control-operator/ecs-manifests/control-workflows/*kube-direct*` and you can just copy these files to be used instead of Workflow yaml templates.
+To deploy a Kubernetes task you can reuse existing control-workflow task YAML manifests by changing the control mode to `kubernetes_direct` or `kubernetes_fairmq`. Examples are in `control-operator/ecs-manifests/control-workflows/*kube-direct*`; they differ from the originals only in the control mode.
+
+ECS passes `command.value`, `command.arguments` and `command.shell` to the operator through the `command`, `argsCLI` and `shell` fields of the `TaskReference` in the custom Environment object. The operator then runs the task the same way the Mesos executor does:
+* `shell: true`: `command` (or the TaskTemplate container command, if `command` is empty), the TaskTemplate container args and `argsCLI` are joined with spaces into one script. That script runs as `/usr/bin/dumb-init /bin/sh -c '<script>'`, so quoting, `&&` chains and `$VAR` expansion behave as with Mesos. `dumb-init` runs as PID 1 and forwards signals to the task, so it has to be present in the task image.
+* `shell: false`: `command`, if not empty, replaces the TaskTemplate container command, and `argsCLI` are appended to the container args as they are, with no shell processing.
+
+Note that Kubernetes itself expands `$(VAR)` in container args when `VAR` is a container env var, also inside shell scripts. Write `$$(...)` to pass the literal text to the shell.
 
 ### Core configuration
 

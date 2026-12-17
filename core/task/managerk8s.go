@@ -39,6 +39,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/watch"
 
+	"github.com/AliceO2Group/Control/common"
 	"github.com/AliceO2Group/Control/common/gera"
 	"github.com/AliceO2Group/Control/common/utils/uid"
 	"github.com/AliceO2Group/Control/control-operator/api/v1alpha1"
@@ -264,7 +265,6 @@ func (m *Manager) buildK8sNodeTaskRefs(envId uid.ID, entries []k8sTaskEntry) (ma
 			nameSuffix = match[1]
 		}
 
-		var argsCLI []string
 		if isJit {
 			// Right now ports are allocated only for jitted tasks. This way is used
 			// because ports are being assigned by Mesos. Right now we assume that readout
@@ -273,35 +273,39 @@ func (m *Manager) buildK8sNodeTaskRefs(envId uid.ID, entries []k8sTaskEntry) (ma
 			controlPort := portAllocator.allocate(t.hostname)
 			cmd.Env = append(cmd.Env, fmt.Sprintf("OCC_CONTROL_PORT=%d", controlPort))
 			cmd.Arguments = append(cmd.Arguments, "--control-port", strconv.FormatUint(uint64(controlPort), 10))
-
-			// The "dpl" TaskTemplate runs `bash -c <script>`, so the whole
-			// generated pipeline (driver command + OCC flags, joined the same
-			// way the Mesos executor does it) must be a single Args entry. However
-			// it might be changed in the future.
-			value := ""
-			if cmd.Value != nil {
-				value = *cmd.Value
-			}
-			argsCLI = []string{strings.Join(append([]string{value}, cmd.Arguments...), " ")}
-		} else {
-			argsCLI = make([]string, 0, len(cmd.Arguments))
-			for _, arg := range cmd.Arguments {
-				if strings.TrimSpace(arg) != "" {
-					argsCLI = append(argsCLI, arg)
-				}
-			}
 		}
 
-		ref := v1alpha1.TaskReference{
-			Name:       refName,
-			TaskID:     t.taskId,
-			NameSuffix: nameSuffix,
-			ArgsCLI:    argsCLI,
-			Env:        cmdEnvToK8sEnvVars(cmd.Env),
-		}
+		ref := k8sTaskReference(cmd, refName, t.taskId, nameSuffix)
 		nodeToRefs[t.hostname] = append(nodeToRefs[t.hostname], ref)
 	}
 	return nodeToRefs, nil
+}
+
+// k8sTaskReference translates the command info of a task into a TaskReference. The command value and
+// the shell flag are passed on, so the operator can run the task the same way as the Mesos executor:
+// either directly, or with value and arguments joined into a single shell script.
+func k8sTaskReference(cmd *common.TaskCommandInfo, refName, taskId, nameSuffix string) v1alpha1.TaskReference {
+	shell := cmd.GetShell()
+	argsCLI := make([]string, 0, len(cmd.Arguments))
+	for _, arg := range cmd.Arguments {
+		if strings.TrimSpace(arg) != "" {
+			argsCLI = append(argsCLI, arg)
+		}
+	}
+	value := ""
+	if cmd.Value != nil {
+		value = strings.TrimSpace(*cmd.Value)
+	}
+
+	return v1alpha1.TaskReference{
+		Name:       refName,
+		TaskID:     taskId,
+		NameSuffix: nameSuffix,
+		Command:    value,
+		Shell:      shell,
+		ArgsCLI:    argsCLI,
+		Env:        cmdEnvToK8sEnvVars(cmd.Env),
+	}
 }
 
 func (m *Manager) createK8sCustomEnvironmentObject(ctx context.Context, envId uid.ID, nodeToRefs map[string][]v1alpha1.TaskReference) (string, error) {

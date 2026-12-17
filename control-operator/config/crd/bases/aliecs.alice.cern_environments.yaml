@@ -4015,6 +4015,8 @@ spec:
                         additionalProperties:
                           type: string
                         type: object
+                      command:
+                        type: string
                       env:
                         items:
                           properties:
@@ -4102,6 +4104,8 @@ spec:
                         type: string
                       nameSuffix:
                         type: string
+                      shell:
+                        type: boolean
                       taskID:
                         type: string
                     required:
