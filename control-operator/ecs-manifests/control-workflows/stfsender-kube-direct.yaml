@@ -21,7 +21,7 @@ defaults:
   _module_cmdline: >-
     source /etc/profile.d/modules.sh && MODULEPATH={{ modulepath }} module load DataDistribution Control-OCCPlugin &&
     numactl --cpunodebind=0 --preferred=0 -- StfSender
-  _plain_cmdline: "numactl"
+  _plain_cmdline: "numactl --cpunodebind=0 --preferred=0 -- {{ o2_install_path }}/bin/StfSender"
 command:
   env:
     - O2_INFOLOGGER_MODE={{infologger_mode}}
@@ -41,10 +41,6 @@ command:
   user: "{{ user }}"
   value: "{{ len(modulepath)>0 ? _module_cmdline : _plain_cmdline }}"
   arguments:
-    - "--cpunodebind=0"
-    - "--preferred=0"
-    - "--" 
-    - "{{ o2_install_path }}/bin/StfSender"
     - "--session=default"
     - "--shm-segment-id=2"
     - "--shm-segment-size={{ stfs_shm_segment_size }}"
@@ -54,8 +50,8 @@ command:
     - "--input-channel-name={{ stfs_input_channel_name }}"
     - "--severity={{ fmq_severity }}"
     - "--severity-infologger={{ infologger_severity }}"
-    - "--monitoring-backend={{ monitoring_dd_url }}"
-    - "--monitoring-process-interval={{ monitoring_dd_interval }}"
+    - "--monitoring-backend='{{ monitoring_dd_url }}'"
+    - "--monitoring-process-interval='{{ monitoring_dd_interval }}'"
     - "--discovery-partition={{ environment_id }}"
     - "--discovery-id={{ dd_discovery_stfs_id }}"
     - "--discovery-endpoint={{ dd_discovery_endpoint }}"

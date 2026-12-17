@@ -51,6 +51,20 @@ import (
 type EnvironmentReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
+	// ShellLauncher is the container command used for tasks referenced with shell: true,
+	// the script is passed as its single argument. Defaults to DefaultTaskLauncher.
+	ShellLauncher []string
+}
+
+// DefaultTaskLauncher runs the task script through a shell. dumb-init runs as PID 1 and forwards
+// signals to the whole process group, so they reach the actual task and not only the shell.
+var DefaultTaskLauncher = []string{"/usr/bin/dumb-init", "/bin/sh", "-c"}
+
+func (r *EnvironmentReconciler) shellLauncher() []string {
+	if len(r.ShellLauncher) > 0 {
+		return r.ShellLauncher
+	}
+	return DefaultTaskLauncher
 }
 
 func (r *EnvironmentReconciler) runTasksFromReferenceOnNode(ctx context.Context, taskReferences []aliecsv1alpha1.TaskReference,
@@ -99,7 +113,15 @@ func (r *EnvironmentReconciler) runTasksFromReferenceOnNode(ctx context.Context,
 			task.Spec.Arguments = make(map[string]string)
 		}
 
+		if len(task.Spec.Pod.Containers) == 0 {
+			log.Error(fmt.Errorf("template %s has no containers", template.Name), "failed to create task", "task", taskReference.Name)
+			return &reconcile.Result{}, nil
+		}
 		handleEnvVars(task, taskReference)
+		if err := buildContainerCommand(&task.Spec.Pod.Containers[0], taskReference, r.shellLauncher()); err != nil {
+			log.Error(err, "failed to build container command", "task", taskReference.Name)
+			return &reconcile.Result{}, nil
+		}
 		maps.Copy(task.Spec.Arguments, taskReference.ArgsTransition)
 
 		task.Spec.Pod.NodeName = resolvedNodename
@@ -128,7 +150,6 @@ func (r *EnvironmentReconciler) runTasksFromReferenceOnNode(ctx context.Context,
 }
 
 func handleEnvVars(task *aliecsv1alpha1.Task, taskReference aliecsv1alpha1.TaskReference) {
-	// TODO: check for existence of containers
 	// TODO: adapt for Pods with multiple containers
 	// reference to existing Env Vars to overwrite them if found in taskReference
 	existing := make(map[string]int, len(task.Spec.Pod.Containers[0].Env))
@@ -142,7 +163,6 @@ func handleEnvVars(task *aliecsv1alpha1.Task, taskReference aliecsv1alpha1.TaskR
 			task.Spec.Pod.Containers[0].Env = append(task.Spec.Pod.Containers[0].Env, e)
 		}
 	}
-	task.Spec.Pod.Containers[0].Args = append(task.Spec.Pod.Containers[0].Args, taskReference.ArgsCLI...)
 
 	// TODO: should the OCC_CONTROL_PORT handled in task_controller.go and set only Ports and types in this controller?
 	for _, envVar := range task.Spec.Pod.Containers[0].Env {
@@ -153,6 +173,40 @@ func handleEnvVars(task *aliecsv1alpha1.Task, taskReference aliecsv1alpha1.TaskR
 			break
 		}
 	}
+}
+
+// buildContainerCommand sets the command and args of the task container according to the task reference.
+// Without shell, Command (if given) replaces the template command and ArgsCLI are appended to the template args.
+// With shell, Command (or the template command), the template args and ArgsCLI are joined with spaces into
+// a single script, run by launcher, mirroring how the Mesos executor treats CommandInfo.shell.
+func buildContainerCommand(c *v1.Container, ref aliecsv1alpha1.TaskReference, launcher []string) error {
+	if !ref.Shell {
+		if ref.Command != "" {
+			c.Command = []string{ref.Command}
+		}
+		c.Args = append(c.Args, ref.ArgsCLI...)
+		return nil
+	}
+
+	if len(launcher) == 0 {
+		return fmt.Errorf("no shell launcher configured")
+	}
+	exe := ref.Command
+	if exe == "" {
+		exe = strings.Join(c.Command, " ")
+	}
+	parts := make([]string, 0, 1+len(c.Args)+len(ref.ArgsCLI))
+	for _, part := range append(append([]string{exe}, c.Args...), ref.ArgsCLI...) {
+		if strings.TrimSpace(part) != "" {
+			parts = append(parts, part)
+		}
+	}
+	if len(parts) == 0 {
+		return fmt.Errorf("shell requested for task %s, but there is no command to run", ref.Name)
+	}
+	c.Command = slices.Clone(launcher)
+	c.Args = []string{strings.Join(parts, " ")}
+	return nil
 }
 
 func (r *EnvironmentReconciler) runTaskFromDefinitionOnNode(ctx context.Context, taskDefs []aliecsv1alpha1.TaskDefinition,
