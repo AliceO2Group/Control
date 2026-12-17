@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"strings"
 	"sync"
 	"time"
@@ -202,6 +203,19 @@ func (m *Manager) newTaskForMesosOffer(
 	return
 }
 
+// k8sTaskClassVariant tells whether the task class path (without "@revision") refers to a virtual
+// Kubernetes variant ("<repo>/tasks/<name>-k8s") and returns the path of the task class it is loaded from.
+// JIT task classes are never considered virtual variants, they are generated for Kubernetes already.
+func k8sTaskClassVariant(taskClassPath string) (string, bool) {
+	if strings.HasPrefix(path.Base(taskClassPath), utils.JitK8sPrefix) {
+		return taskClassPath, false
+	}
+	if base, ok := utils.TrimK8sTaskClassSuffix(taskClassPath); ok {
+		return base, true
+	}
+	return taskClassPath, false
+}
+
 func getTaskClassList(taskClassesRequired []string) (taskClassList []*taskclass.Class, err error) {
 	repoManager := the.RepoManager()
 	var yamlData []byte
@@ -210,7 +224,10 @@ func getTaskClassList(taskClassesRequired []string) (taskClassList []*taskclass.
 
 	for _, taskClass := range taskClassesRequired {
 		taskClassString := strings.Split(taskClass, "@")
-		taskClassFile := taskClassString[0] + ".yaml"
+		// "<name>-k8s" is a virtual task class (see the run_tasks_with_kubernetes switch in workflow/taskrole.go):
+		// it is loaded from the "<name>" task class file and gets the Kubernetes counterpart of its control mode.
+		taskClassPath, isK8sVariant := k8sTaskClassVariant(taskClassString[0])
+		taskClassFile := taskClassPath + ".yaml"
 		var tempRepo repos.Repo
 		_, tempRepo, err = repos.NewRepo(strings.Split(taskClassFile, "tasks")[0], repoManager.GetDefaultRevision(), repoManager.GetReposPath())
 		if err != nil {
@@ -232,14 +249,8 @@ func getTaskClassList(taskClassesRequired []string) (taskClassList []*taskclass.
 			return nil, fmt.Errorf("task template load error (template=%s): %w", taskTemplatePath, err)
 		}
 
-		var taskFilename, taskPath string
-		taskRev := strings.Split(taskClass, "@")
-		if len(taskRev) == 2 {
-			taskPath = taskRev[0]
-		} else {
-			taskPath = taskClass
-		}
-		taskInfo := strings.Split(taskPath, "/tasks/")
+		var taskFilename string
+		taskInfo := strings.Split(taskClassPath, "/tasks/")
 		if len(taskInfo) == 1 {
 			taskFilename = taskInfo[0]
 		} else {
@@ -251,11 +262,15 @@ func getTaskClassList(taskClassesRequired []string) (taskClassList []*taskclass.
 			return
 		}
 
+		if isK8sVariant {
+			taskClassStruct.Identifier.Name += utils.K8sTaskClassSuffix
+			taskClassStruct.Control.Mode = taskClassStruct.Control.Mode.ToKubernetes()
+		}
+
 		// DPL generates JIT tasks with control mode fairmq, those generated to run on Kubernetes
 		// are told apart by their name and switched to kubernetes_fairmq.
-		if strings.HasPrefix(taskClassStruct.Identifier.Name, utils.JitK8sPrefix) &&
-			taskClassStruct.Control.Mode == controlmode.FAIRMQ {
-			taskClassStruct.Control.Mode = controlmode.KUBERNETES_FAIRMQ
+		if strings.HasPrefix(taskClassStruct.Identifier.Name, utils.JitK8sPrefix) {
+			taskClassStruct.Control.Mode = taskClassStruct.Control.Mode.ToKubernetes()
 		}
 
 		taskClassStruct.Identifier.RepoIdentifier = repo.GetIdentifier()

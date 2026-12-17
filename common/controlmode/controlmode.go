@@ -110,3 +110,15 @@ func (cm *ControlMode) MarshalText() (text []byte, err error) {
 
 	return []byte(cm.String()), nil
 }
+
+// ToKubernetes returns the Kubernetes counterpart of a Mesos control mode: DIRECT becomes KUBERNETES_DIRECT
+// and FAIRMQ becomes KUBERNETES_FAIRMQ. Other control modes are returned unchanged.
+func (cm ControlMode) ToKubernetes() ControlMode {
+	switch cm {
+	case DIRECT:
+		return KUBERNETES_DIRECT
+	case FAIRMQ:
+		return KUBERNETES_FAIRMQ
+	}
+	return cm
+}
