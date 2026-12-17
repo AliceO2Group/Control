@@ -19,7 +19,7 @@ spec:
       supplementalGroups: [10, 1105]
     containers:
       - name: stfbuilder
-        image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma10-flp-node:1.87.0
+        image: gitlab-registry.cern.ch/aliceo2group/dockerfiles/alma10-flp-node:1.87.0-2
         command: [/opt/o2/bin/StfBuilder]
         env:
           - name: OCC_CONTROL_PORT
