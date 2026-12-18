@@ -287,8 +287,6 @@ func (t *Task) BuildTaskCommand(role parentRole) (err error) {
 			class.Control.Mode == controlmode.HOOK ||
 			class.Control.Mode == controlmode.DIRECT ||
 			class.Control.Mode == controlmode.FAIRMQ ||
-			class.Control.Mode == controlmode.KUBECTL_DIRECT ||
-			class.Control.Mode == controlmode.KUBECTL_FAIRMQ ||
 			class.Control.Mode == controlmode.KUBERNETES_DIRECT ||
 			class.Control.Mode == controlmode.KUBERNETES_FAIRMQ {
 			var varStack map[string]string
@@ -398,7 +396,6 @@ func (t *Task) BuildTaskCommand(role parentRole) (err error) {
 		}
 
 		if class.Control.Mode == controlmode.FAIRMQ ||
-			class.Control.Mode == controlmode.KUBECTL_FAIRMQ ||
 			class.Control.Mode == controlmode.KUBERNETES_FAIRMQ {
 			// FIXME read this from configuration
 			// if the task class doesn't provide an id, we generate one ourselves
@@ -642,8 +639,6 @@ func (t *Task) BuildPropertyMap(bindMap channel.BindMap) (propMap controlcommand
 			// For FAIRMQ tasks, we append FairMQ channel configuration
 			if class.Control.Mode == controlmode.FAIRMQ ||
 				class.Control.Mode == controlmode.DIRECT ||
-				class.Control.Mode == controlmode.KUBECTL_DIRECT ||
-				class.Control.Mode == controlmode.KUBECTL_FAIRMQ ||
 				class.Control.Mode == controlmode.KUBERNETES_DIRECT ||
 				class.Control.Mode == controlmode.KUBERNETES_FAIRMQ {
 				for _, inbCh := range channel.MergeInbound(parent.CollectInboundChannels(), class.Bind) {

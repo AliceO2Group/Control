@@ -249,7 +249,7 @@ func (t *taskRole) resolveTaskClassIdentifier(repo repos.IRepo) error {
 				taskClassIdentifier, mode)
 		t.Enabled = "false"
 	default:
-		// kubernetes_* and kubectl_* task classes run on Kubernetes already
+		// kubernetes_* task classes run on Kubernetes already
 		t.LoadTaskClass = taskClassIdentifier
 	}
 	return nil

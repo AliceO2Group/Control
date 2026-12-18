@@ -39,8 +39,6 @@ const (
 	FAIRMQ
 	BASIC
 	HOOK
-	KUBECTL_DIRECT
-	KUBECTL_FAIRMQ
 	KUBERNETES_DIRECT
 	KUBERNETES_FAIRMQ
 )
@@ -55,10 +53,6 @@ func (cm ControlMode) String() string {
 		return "basic"
 	case HOOK:
 		return "hook"
-	case KUBECTL_DIRECT:
-		return "kubectl_direct"
-	case KUBECTL_FAIRMQ:
-		return "kubectl_fairmq"
 	case KUBERNETES_DIRECT:
 		return "kubernetes_direct"
 	case KUBERNETES_FAIRMQ:
@@ -83,10 +77,6 @@ func (cm *ControlMode) UnmarshalText(b []byte) error {
 		*cm = BASIC
 	case "hook":
 		*cm = HOOK
-	case "kubectl_direct":
-		*cm = KUBECTL_DIRECT
-	case "kubectl_fairmq":
-		*cm = KUBECTL_FAIRMQ
 	case "kubernetes_direct":
 		*cm = KUBERNETES_DIRECT
 	case "kubernetes_fairmq":
