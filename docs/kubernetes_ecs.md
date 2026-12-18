@@ -56,11 +56,11 @@ To deploy a Kubernetes task you can reuse existing control-workflow task YAML ma
 
 Whether tasks run via Mesos or Kubernetes is controlled by a single variable, `run_tasks_with_kubernetes`. It requires `enableKubernetes` in core, otherwise the environment fails to be created. Neither the workflow templates nor the task classes need to change. When `run_tasks_with_kubernetes` is `true`, a role with `load: readout` behaves as follows, depending on the control mode in `tasks/readout.yaml`:
 * `direct` or `fairmq`: the role loads the virtual task class `readout-k8s`. It is read from the same file `tasks/readout.yaml`, with its control mode switched to `kubernetes_direct` or `kubernetes_fairmq`. No `readout-k8s.yaml` file is needed or read. Because the virtual class has its own name, environments running `readout` via Mesos at the same time are not affected. The task is deployed with the TaskTemplate named after the original class, `readout`.
-* `kubernetes_*` or `kubectl_*`: nothing changes, as the task class runs on Kubernetes already.
+* `kubernetes_direct` or `kubernetes_fairmq`: nothing changes, as the task class runs on Kubernetes already.
 * `basic` or `hook`: the role is skipped, because such tasks cannot run on Kubernetes yet. An informational message is logged.
 
 ECS passes `command.value`, `command.arguments` and `command.shell` to the operator through the `command`, `argsCLI` and `shell` fields of the `TaskReference` in the custom Environment object. The operator then runs the task the same way the Mesos executor does:
-* `shell: true`: `command` (or the TaskTemplate container command, if `command` is empty), the TaskTemplate container args and `argsCLI` are joined with spaces into one script. That script runs as `/usr/bin/dumb-init /bin/sh -c '<script>'`, so quoting, `&&` chains and `$VAR` expansion behave as with Mesos. `dumb-init` runs as PID 1 and forwards signals to the task, so it has to be present in the task image.
+* `shell: true`: `command` (or the TaskTemplate container command, if `command` is empty), the TaskTemplate container args and `argsCLI` are joined with spaces into one script. That script runs as `/usr/bin/dumb-init /bin/sh -c '<script>'`.
 * `shell: false`: `command`, if not empty, replaces the TaskTemplate container command, and `argsCLI` are appended to the container args as they are, with no shell processing.
 
 Note that Kubernetes itself expands `$(VAR)` in container args when `VAR` is a container env var, also inside shell scripts. Write `$$(...)` to pass the literal text to the shell.
@@ -83,55 +83,3 @@ Since some tasks are deployed with known values ahead of time (image, env vars, 
 ECS can run workflows purely on Kubernetes, e.g. in the Kubernetes lab (see the `kubernetes` role in `system-configuration`), where only a Mesos master runs on the head node, without any Mesos agents. However, all tasks of such workflow have to be deployed to Kubernetes. If any enabled task is still deployed via Mesos (its control mode is not `kubernetes_direct` or `kubernetes_fairmq`), the deployment of the whole environment gets stuck, and so do all following deployments until core is restarted (see [OCTRL-1117](https://its.cern.ch/jira/browse/OCTRL-1117)).
 
 Even simple Readout and Data Distribution workflows (`readout-dataflow`) run FairMQ shared memory cleanup tasks (`fairmq-shmcleanup` using `shell-command` and `fairmq-shmmonitor`), which are not containerised yet. With `run_tasks_with_kubernetes` set, roles whose task classes use the `basic` or `hook` control mode are skipped automatically.
-
-## Running tasks (`KubectlTask`)
-
-This method is obsoleted by direct ECS <-> Kubernetes bridge. However it should still work
-for debugging purposes. It is maintained on a best-effort basis only.
-
-To use KubectlTasks you need to have Task controller running in k8s cluster. 
-You can find the details about the usage in the [documentation](/control-operator/README.md).
-
-ECS is setup to run tasks through Mesos on all required hosts baremetal with active
-task management (see [`ControllableTask`](/executor/executable/controllabletask.go))
-and OCC gRPC communication. When running docker task through ECS we could easily
-wrap command to be run into the docker container with proper settings
-([see](/docs/running_docker.md)). This is however not possible for Kubernetes
-workloads as the Pods are "hidden" inside the cluster. So we plan
-to deploy our own Task Controller which will connect to and guide
-OCC state machine of required tasks. Thus we need to create custom
-POC way to communicate with Kubernetes cluster from Mesos executor.
-
-The reason why we don't call Kubernetes cluster directly from ECS core
-is that ECS does a lot of heavy lifting while deploying workloads,
-monitoring workloads and by generating a lot of configuration which
-is not trivial to replicate manually. However, if we create some class
-that would be able to deploy one task into the Kubernetes and monitor its
-state we could replicate `ControllableTask` workflow and leave ECS
-mostly intact for now, save a lot of work and focus on prototyping
-Kubernetes operator pattern.
-
-Thus [`KubectlTask`](/executor/executable/kubectltask.go) was created. This class
-is written as a wrapper around `kubectl` utility to manage Kubernetes cluster.
-It is based on following `kubectl` commands:
-
-* `apply` => `kubectl apply -f manifest.yaml` - deploys resource described inside given manifest
-* `delete` => `kubectl delete -f manifest.yaml` - deletes resource from cluster
-* `patch` => `kubectl patch -f exampletask.yaml --type='json' -p='[{"op": "replace", "path": "/spec/state", "value": "running"}]` - changes the state of resource inside cluster
-* `get` => `kubectl get -f manifest.yaml -o jsonpath='{.spec.state}'` - queries exact field of resource (`state` in the example) inside cluster.
-
-These four commands allow us to deploy and monitor status of the deployed
-resource without necessity to interact with it directly. However `KubectlTask`
-expects that resource is the [Task](/control-operator/api/v1alpha1/task_types.go).
-
-In order to activate `KubectlTask` you need to change yaml template
-inside the `ControlWorkflows` directory. Namely:
-
-* add path to the kubectl manifest as the first argument in `.command.arguments` field
-* change `.control.mode` to either `kubectl_direct` or `kubectl_fairmq`
-You can find working template inside `control-operator/ecs-manifests/control-workflows/*-kube.yaml`
-
-Working kubectl manifests are to be found in `control-operator/ecs-manifests/kubernetes-manifests`.
-You can see `*test.yaml` for concrete deployable manifests by `kubectl apply`, the rest
-are the templates with variables to be filled in in a `${var}` format. `KubectlTask`
-fills these variables from env vars.

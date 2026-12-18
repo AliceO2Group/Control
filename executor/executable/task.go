@@ -179,21 +179,6 @@ func NewTask(taskInfo mesos.TaskInfo, sendStatusFunc SendStatusFunc, sendDeviceE
 			},
 			rpc: nil,
 		}
-	case controlmode.KUBECTL_DIRECT:
-		fallthrough
-	case controlmode.KUBECTL_FAIRMQ:
-		newTask = &KubectlTask{
-			taskBase: taskBase{
-				ti:                 &taskInfo,
-				Tci:                &commandInfo,
-				sendStatus:         sendStatusFunc,
-				sendDeviceEvent:    sendDeviceEventFunc,
-				sendMessage:        sendMessageFunc,
-				knownEnvironmentId: envId,
-				knownDetector:      detector,
-			},
-			rpc: nil,
-		}
 	}
 
 	return newTask
