@@ -200,6 +200,17 @@ func ExtractTaskClassName(taskName string) (string, error) {
 // JitK8sPrefix is the name prefix of JIT workflows and task classes generated to run on Kubernetes.
 const JitK8sPrefix = "jit-k8s-"
 
+// K8sTaskClassSuffix is the name suffix of virtual task classes which run on Kubernetes: "readout-k8s" is
+// loaded from the "readout" task class file, with its control mode switched to the Kubernetes counterpart.
+const K8sTaskClassSuffix = "-k8s"
+
+// TrimK8sTaskClassSuffix removes K8sTaskClassSuffix from a task class name or path (without the "@revision"
+// part), e.g. "repo/tasks/readout-k8s" becomes "repo/tasks/readout". It reports whether the suffix was present.
+func TrimK8sTaskClassSuffix(taskClass string) (string, bool) {
+	trimmed, found := strings.CutSuffix(taskClass, K8sTaskClassSuffix)
+	return trimmed, found && trimmed != "" && !strings.HasSuffix(trimmed, "/")
+}
+
 // TrimJitPrefix removes the JIT prefix from task class names.
 // For example, "jit-ad6f2b64b7502198430d7d7f93f15bf94c088cab-qc-pp-TPC-CalibQC_long" becomes "qc-pp-TPC-CalibQC_long",
 // as does "jit-k8s-ad6f2b64b7502198430d7d7f93f15bf94c088cab-qc-pp-TPC-CalibQC_long".

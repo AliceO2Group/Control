@@ -26,11 +26,16 @@ package workflow
 
 import (
 	"errors"
+	"fmt"
+	"os"
+	"path"
 	"strings"
 	texttemplate "text/template"
 	"time"
 
+	"github.com/AliceO2Group/Control/common/controlmode"
 	"github.com/AliceO2Group/Control/common/logger/infologger"
+	"github.com/AliceO2Group/Control/common/utils"
 	"github.com/AliceO2Group/Control/core/task/sm"
 
 	"github.com/AliceO2Group/Control/common/event"
@@ -42,6 +47,8 @@ import (
 	"github.com/AliceO2Group/Control/core/the"
 	"github.com/AliceO2Group/Control/core/workflow/callable"
 	"github.com/gobwas/glob"
+	"github.com/spf13/viper"
+	"gopkg.in/yaml.v3"
 )
 
 type taskRole struct {
@@ -198,13 +205,72 @@ func (t *taskRole) ProcessTemplates(workflowRepo repos.IRepo, _ LoadSubworkflowF
 		return
 	}
 
-	t.resolveTaskClassIdentifier(workflowRepo)
+	err = t.resolveTaskClassIdentifier(workflowRepo)
 
 	return
 }
 
-func (t *taskRole) resolveTaskClassIdentifier(repo repos.IRepo) {
-	t.LoadTaskClass = repo.ResolveTaskClassIdentifier(t.LoadTaskClass)
+func (t *taskRole) resolveTaskClassIdentifier(repo repos.IRepo) error {
+	varStack, err := t.ConsolidatedVarStack()
+	if err != nil {
+		return err
+	}
+	// fixme: this code is atrocious as it breaks some abstraction layers, but I was not able to come up with a better solution.
+	//  luckily, there should not be a performance slow-down for mesos-based orchestration. eventually, I expect this
+	//  code should disappear completely in a proper kubernetes-based implementation.
+
+	// JIT task classes for Kubernetes are generated as such already (see configuration/template/dplutil.go)
+	if varStack["run_tasks_with_kubernetes"] != "true" || strings.HasPrefix(path.Base(t.LoadTaskClass), utils.JitK8sPrefix) {
+		t.LoadTaskClass = repo.ResolveTaskClassIdentifier(t.LoadTaskClass)
+		return nil
+	}
+
+	if !viper.GetBool("enableKubernetes") {
+		return fmt.Errorf("run_tasks_with_kubernetes is set, but Kubernetes support is not enabled in core (enableKubernetes)")
+	}
+
+	taskClassIdentifier := repo.ResolveTaskClassIdentifier(t.LoadTaskClass)
+	mode, err := readTaskClassControlMode(repo, taskClassIdentifier)
+	if err != nil {
+		return fmt.Errorf("run_tasks_with_kubernetes is set, but the control mode of task class %s could not be read: %w",
+			taskClassIdentifier, err)
+	}
+
+	switch mode {
+	case controlmode.DIRECT, controlmode.FAIRMQ:
+		// the virtual "<name>-k8s" task class is loaded from the same file, with a Kubernetes control mode
+		// (see task.getTaskClassList). It has its own identifier, so it doesn't affect environments
+		// running the original task class with Mesos.
+		t.LoadTaskClass = repo.ResolveTaskClassIdentifier(t.LoadTaskClass + utils.K8sTaskClassSuffix)
+	case controlmode.BASIC, controlmode.HOOK:
+		log.WithField("partition", t.GetEnvironmentId().String()).
+			WithField("role", t.GetPath()).
+			Infof("skipping task role, as task class %s with control mode %s cannot run with Kubernetes (run_tasks_with_kubernetes is set)",
+				taskClassIdentifier, mode)
+		t.Enabled = "false"
+	default:
+		// kubernetes_* and kubectl_* task classes run on Kubernetes already
+		t.LoadTaskClass = taskClassIdentifier
+	}
+	return nil
+}
+
+// readTaskClassControlMode reads only the control mode from the task class file of the given identifier.
+func readTaskClassControlMode(repo repos.IRepo, taskClassIdentifier string) (controlmode.ControlMode, error) {
+	taskClassFile := strings.Split(taskClassIdentifier, "@")[0] + ".yaml"
+	yamlData, err := os.ReadFile(repo.GetTaskTemplatePath(taskClassFile))
+	if err != nil {
+		return controlmode.DIRECT, err
+	}
+	var class struct {
+		Control struct {
+			Mode controlmode.ControlMode `yaml:"mode"`
+		} `yaml:"control"`
+	}
+	if err = yaml.Unmarshal(yamlData, &class); err != nil {
+		return controlmode.DIRECT, err
+	}
+	return class.Control.Mode, nil
 }
 
 func (t *taskRole) UpdateStatus(s task.Status) {
